@@ -41,8 +41,8 @@ initRealtime(server, config.corsOrigins);
 setInterval(() => { closeExpiredAuctions().catch(() => {}); }, 5000);
 
 const port = config.port;
-server.listen(port, () => {
-  console.log(`[api] listening on http://localhost:${port}`);
+server.listen(port, '127.0.0.1', () => {
+  console.log(`[api] listening on http://127.0.0.1:${port}`);
 });
 
 process.on('SIGINT', async () => { await pool.end(); process.exit(0); });
