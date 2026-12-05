@@ -87,7 +87,10 @@ router.post('/listing-assistant', requireAuth, requireRole('admin'), async (req,
   ], { json: true });
   let result: any = null;
   if (raw) {
-    try { result = JSON.parse(raw); } catch {}
+    try {
+      const j = JSON.parse(raw);
+      if (j && (j.title || j.description)) result = j;
+    } catch {}
   }
   if (!result) {
     // heuristic fallback

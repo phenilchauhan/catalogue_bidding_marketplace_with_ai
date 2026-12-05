@@ -40,7 +40,48 @@ const heuristic: AIProvider = {
   name: 'heuristic',
   async chat(messages) {
     const last = messages[messages.length - 1]?.content ?? '';
-    // Generic fallback: echo a short helpful message.
+    const system = messages[0]?.content ?? '';
+    // Q&A over a product
+    if (/Product:\s*\{/.test(last) && /Question:/i.test(last)) {
+      const qm = last.match(/Question:\s*(.*)$/is);
+      const question = (qm && qm[1] ? qm[1] : last).trim();
+      const pm = last.match(/Product:\s*(\{.*\})/is);
+      let product: any = null;
+      if (pm) { try { product = JSON.parse(pm[1]!); } catch {} }
+      if (product) {
+        const desc = String(product.description || '');
+        const specs = typeof product.specs === 'string' ? product.specs : JSON.stringify(product.specs || '');
+        const haystack = (desc + ' ' + specs).toLowerCase();
+        const qWords = question.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+        const sentences = desc.split(/[.!?\n]/).map((s: string) => s.trim()).filter(Boolean);
+        const relevant = sentences.find((s: string) => qWords.some((w) => s.toLowerCase().includes(w)));
+        const ans = relevant
+          ? relevant
+          : (haystack.includes(qWords[0] || '') ? 'See the listing description/specs for details.' : 'I do not have that detail in the listing; please check the description and specs.');
+        return JSON.stringify({ answer: `(offline) ${ans}` });
+      }
+    }
+    // Shopping assistant over catalogue
+    if (system.includes('Catalogue:') || system.includes('shopping assistant')) {
+      const cm = system.match(/Catalogue:\s*(\[.*\])/s);
+      let catalog: any[] = [];
+      if (cm) { try { catalog = JSON.parse(cm[1]!); } catch {} }
+      const q = last.toLowerCase();
+      const words = q.split(/\W+/).filter((w) => w.length > 2);
+      const matched = catalog.filter((p) => words.some((w) => String(p.title || '').toLowerCase().includes(w) || String(p.category || '').toLowerCase().includes(w))).slice(0, 5);
+      const ids = matched.map((p) => p.id);
+      const answer = matched.length
+        ? `Here are some matching items: ${matched.map((p) => p.title).join(', ')}.`
+        : 'I could not find matching products in the catalogue; try a different query.';
+      return JSON.stringify({ answer: `(offline) ${answer}`, productIds: ids });
+    }
+    // Listing assistant
+    if (system.includes('product listing assistant')) {
+      const title = (last.split('\n')[0] || '').slice(0, 80) || 'New Product';
+      const tags = last.toLowerCase().split(/\W+/).filter((w) => w.length > 3).slice(0, 6);
+      return JSON.stringify({ title, description: last, category: null, tags });
+    }
+    // Generic fallback
     return JSON.stringify({ answer: `I couldn't reach a model. Here's a keyword-based reply: ${last.slice(0, 120)}` });
   },
   async embed(text) { return hashEmbed(text); },
