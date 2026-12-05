@@ -19,10 +19,11 @@ export default function AdminProductForm() {
   useEffect(() => {
     if (existing?.product) {
       const p = existing.product;
+      const toRupees = (v: any) => (v == null || v === '' ? '' : Number(v) / 100);
       setForm({
         title: p.title, description: p.description, category_id: p.category_id, listing_type: p.listing_type,
-        price_cents: p.price_cents ?? '', starting_price_cents: p.starting_price_cents ?? '',
-        reserve_price_cents: p.reserve_price_cents ?? '', min_increment_cents: p.min_increment_cents ?? '',
+        price_cents: toRupees(p.price_cents), starting_price_cents: toRupees(p.starting_price_cents),
+        reserve_price_cents: toRupees(p.reserve_price_cents), min_increment_cents: toRupees(p.min_increment_cents),
         starts_at: p.starts_at ? p.starts_at.slice(0, 16).replace(' ', 'T') : '',
         ends_at: p.ends_at ? p.ends_at.slice(0, 16).replace(' ', 'T') : '',
         stock: p.stock, image_url: p.image_url ?? '', tags: Array.isArray(p.tags) ? p.tags.join(', ') : '',
@@ -50,14 +51,15 @@ export default function AdminProductForm() {
       image_url: form.image_url || null,
       tags: form.tags ? form.tags.split(',').map((t: string) => t.trim()).filter(Boolean) : null,
     };
-    if (form.listing_type === 'fixed') payload.price_cents = Number(form.price_cents);
+    const toPaise = (v: any) => (v === '' || v == null ? null : Math.round(Number(v) * 100));
+    if (form.listing_type === 'fixed') payload.price_cents = toPaise(form.price_cents);
     else {
-      payload.starting_price_cents = Number(form.starting_price_cents);
-      payload.reserve_price_cents = form.reserve_price_cents ? Number(form.reserve_price_cents) : null;
-      payload.min_increment_cents = Number(form.min_increment_cents);
+      payload.starting_price_cents = toPaise(form.starting_price_cents);
+      payload.reserve_price_cents = toPaise(form.reserve_price_cents);
+      payload.min_increment_cents = toPaise(form.min_increment_cents);
       payload.starts_at = form.starts_at ? form.starts_at.replace('T', ' ') + ':00' : null;
       payload.ends_at = form.ends_at ? form.ends_at.replace('T', ' ') + ':00' : null;
-      if (form.price_cents) payload.price_cents = Number(form.price_cents); // buy-now
+      if (form.price_cents) payload.price_cents = toPaise(form.price_cents); // buy-now
     }
     save.mutate(payload);
   }
@@ -81,13 +83,13 @@ export default function AdminProductForm() {
         <option value="auction">Auction</option>
       </select>
       {form.listing_type === 'fixed' ? (
-        <input value={form.price_cents} onChange={(e) => setForm({ ...form, price_cents: e.target.value })} placeholder="Price (paise)" className="border w-full px-3 py-2 rounded" required />
+        <input value={form.price_cents} onChange={(e) => setForm({ ...form, price_cents: e.target.value })} placeholder="Price (₹)" className="border w-full px-3 py-2 rounded" required />
       ) : (
         <>
-          <input value={form.starting_price_cents} onChange={(e) => setForm({ ...form, starting_price_cents: e.target.value })} placeholder="Starting price (paise)" className="border w-full px-3 py-2 rounded" required />
-          <input value={form.reserve_price_cents} onChange={(e) => setForm({ ...form, reserve_price_cents: e.target.value })} placeholder="Reserve price (paise)" className="border w-full px-3 py-2 rounded" />
-          <input value={form.min_increment_cents} onChange={(e) => setForm({ ...form, min_increment_cents: e.target.value })} placeholder="Min increment (paise)" className="border w-full px-3 py-2 rounded" required />
-          <input value={form.price_cents} onChange={(e) => setForm({ ...form, price_cents: e.target.value })} placeholder="Buy-now price (paise, optional)" className="border w-full px-3 py-2 rounded" />
+          <input value={form.starting_price_cents} onChange={(e) => setForm({ ...form, starting_price_cents: e.target.value })} placeholder="Starting price (₹)" className="border w-full px-3 py-2 rounded" required />
+          <input value={form.reserve_price_cents} onChange={(e) => setForm({ ...form, reserve_price_cents: e.target.value })} placeholder="Reserve price (₹)" className="border w-full px-3 py-2 rounded" />
+          <input value={form.min_increment_cents} onChange={(e) => setForm({ ...form, min_increment_cents: e.target.value })} placeholder="Min increment (₹)" className="border w-full px-3 py-2 rounded" required />
+          <input value={form.price_cents} onChange={(e) => setForm({ ...form, price_cents: e.target.value })} placeholder="Buy-now price (₹, optional)" className="border w-full px-3 py-2 rounded" />
           <input type="datetime-local" value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} className="border w-full px-3 py-2 rounded" required />
           <input type="datetime-local" value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} className="border w-full px-3 py-2 rounded" required />
         </>
