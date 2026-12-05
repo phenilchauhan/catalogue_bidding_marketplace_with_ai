@@ -57,7 +57,7 @@ const heuristic: AIProvider = {
         const relevant = sentences.find((s: string) => qWords.some((w) => s.toLowerCase().includes(w)));
         const ans = relevant
           ? relevant
-          : (haystack.includes(qWords[0] || '') ? 'See the listing description/specs for details.' : 'I do not have that detail in the listing; please check the description and specs.');
+          : `Here's what I know from the listing: ${desc}${specs ? ' Specs: ' + specs : ''}`.slice(0, 400);
         return JSON.stringify({ answer: `(offline) ${ans}` });
       }
     }
