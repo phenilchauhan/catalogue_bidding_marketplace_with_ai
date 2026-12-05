@@ -32,7 +32,7 @@ export async function placeBid(productId: number, userId: number, amountCents: n
     const current = p.current_bid_cents ?? p.starting_price_cents;
     const minInc = p.min_increment_cents;
     if (amountCents < current + minInc) {
-      return { ok: false, error: `bid must be at least ${current + minInc} (current ${current} + increment ${minInc})` };
+      return { ok: false, error: `bid must be at least ₹${((current + minInc) / 100).toLocaleString()} (current ₹${(current / 100).toLocaleString()} + increment ₹${(minInc / 100).toLocaleString()})` };
     }
 
     // Reserve check not needed at bid time.
