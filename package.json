@@ -1,0 +1,28 @@
+{
+  "name": "catalogue-bidding-marketplace",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Catalogue + bidding marketplace with AI assistance (React, Express, MySQL)",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "setup": "npm install && npm run db:setup",
+    "db:setup": "npm run migrate -w backend && npm run seed -w backend",
+    "db:reset": "npm run migrate -w backend -- --fresh && npm run seed -w backend",
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w backend",
+    "dev:web": "npm run dev -w frontend",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "start": "npm run start -w backend",
+    "test": "npm run test -w backend",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
