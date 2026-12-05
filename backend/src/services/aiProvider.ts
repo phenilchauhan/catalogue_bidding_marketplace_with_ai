@@ -55,9 +55,13 @@ const heuristic: AIProvider = {
         const qWords = question.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
         const sentences = desc.split(/[.!?\n]/).map((s: string) => s.trim()).filter(Boolean);
         const relevant = sentences.find((s: string) => qWords.some((w) => s.toLowerCase().includes(w)));
-        const ans = relevant
-          ? relevant
-          : `Here's what I know from the listing: ${desc}${specs ? ' Specs: ' + specs : ''}`.slice(0, 400);
+        const summary = [
+          product.title ? `Title: ${product.title}` : '',
+          desc ? `Description: ${desc}` : 'No description available.',
+          specs && specs !== '""' && specs !== 'null' ? `Specs: ${specs}` : '',
+          product.category_name ? `Category: ${product.category_name}` : '',
+        ].filter(Boolean).join(' ');
+        const ans = relevant ? relevant : `I'm running in offline mode. ${summary}`;
         return JSON.stringify({ answer: `(offline) ${ans}` });
       }
     }
