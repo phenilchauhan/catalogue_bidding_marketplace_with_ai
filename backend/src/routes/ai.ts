@@ -53,7 +53,7 @@ router.get('/similar/:productId', async (req, res) => {
   const [rows] = await pool.query('SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=?', [id]);
   const target = (rows as any[])[0];
   if (!target) { res.status(404).json({ error: 'not found' }); return; }
-  const all = await fetchProducts('status="active" AND id <> ' + id);
+  const all = await fetchProducts('status="active" AND p.id <> ' + id);
   const targetVec = await ensureEmbedding(target.id, productText(target));
   const vecs = await buildCatalogEmbeddings(all);
   const scored = all.map((p) => ({ ...p, _score: cosine(targetVec, vecs.get(p.id) || []) }));
@@ -67,7 +67,7 @@ router.post('/price-guidance', async (req, res) => {
   const [rows] = await pool.query('SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=?', [p.data.productId]);
   const product = (rows as any[])[0];
   if (!product) { res.status(404).json({ error: 'not found' }); return; }
-  const all = await fetchProducts('status="active" AND id <> ' + product.id);
+  const all = await fetchProducts('status="active" AND p.id <> ' + product.id);
   const vecs = await buildCatalogEmbeddings(all);
   const tVec = await ensureEmbedding(product.id, productText(product));
   const similar = all.map((x) => ({ ...x, _score: cosine(tVec, vecs.get(x.id) || []) }))
