@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useNavigate, useParams } from 'react-router-dom';
 
-const BID_DURATIONS = [5, 10, 15, 20];
+const BID_DURATIONS = [2, 5, 10, 15, 20];
 
 // Auction times are stored as UTC (mysql2 runs with timezone: 'Z').
 function toSqlDateTime(d: Date): string {
