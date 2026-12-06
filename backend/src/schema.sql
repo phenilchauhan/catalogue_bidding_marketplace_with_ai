@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS users (
   email         VARCHAR(190) NOT NULL,
   password_hash VARCHAR(100) NOT NULL,
   role          ENUM('buyer','admin') NOT NULL DEFAULT 'buyer',
+  -- Customer contact details used for delivery. Email is immutable.
+  phone         VARCHAR(20)  NULL,
+  address       VARCHAR(500) NULL,
   created_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email)
@@ -72,11 +75,6 @@ CREATE TABLE IF NOT EXISTS products (
       AND ends_at IS NOT NULL AND starts_at IS NOT NULL
       AND ends_at > starts_at)
   ),
-  CONSTRAINT chk_products_reserve CHECK (
-    reserve_price_cents IS NULL
-    OR starting_price_cents IS NULL
-    OR reserve_price_cents >= starting_price_cents
-  ),
   CONSTRAINT chk_products_buynow CHECK (
     price_cents IS NULL OR starting_price_cents IS NULL OR price_cents >= starting_price_cents
   )
@@ -101,6 +99,23 @@ CREATE TABLE IF NOT EXISTS bids (
   CONSTRAINT chk_bids_positive CHECK (amount_cents > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Permanent record of every auction win. Rows are never deleted when the
+-- product is re-activated, re-listed or won again, so a customer's win history
+-- (and the admin's all-wins view) keeps every past winner.
+CREATE TABLE IF NOT EXISTS auction_wins (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  product_id   INT UNSIGNED NOT NULL,
+  user_id      INT UNSIGNED NOT NULL,
+  amount_cents INT UNSIGNED NOT NULL,
+  won_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_auction_wins_product_user (product_id, user_id),
+  KEY idx_auction_wins_user (user_id, won_at),
+  KEY idx_auction_wins_product (product_id),
+  CONSTRAINT fk_auction_wins_product FOREIGN KEY (product_id) REFERENCES products (id) ON DELETE CASCADE,
+  CONSTRAINT fk_auction_wins_user    FOREIGN KEY (user_id)    REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS cart_items (
   id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id    INT UNSIGNED NOT NULL,
@@ -120,9 +135,15 @@ CREATE TABLE IF NOT EXISTS orders (
   status          ENUM('pending_payment','paid','cancelled') NOT NULL DEFAULT 'pending_payment',
   total_cents     INT UNSIGNED NOT NULL,
   payment_ref     VARCHAR(64) NULL,
+  payment_method  ENUM('cash','card','upi') NULL,
   -- Set when the order was created by paying for a won auction. The UNIQUE key
   -- makes "pay for the same win twice" impossible at the database level.
   win_product_id  INT UNSIGNED NULL,
+  -- Delivery details captured when the order was placed (snapshot, so later
+  -- profile edits do not rewrite an existing order).
+  ship_name       VARCHAR(80)  NULL,
+  ship_phone      VARCHAR(20)  NULL,
+  ship_address    VARCHAR(500) NULL,
   created_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   paid_at         DATETIME(3) NULL,
   PRIMARY KEY (id),

@@ -8,7 +8,10 @@ export async function api<T = any>(path: string, opts: RequestInit = {}): Promis
   });
   if (!res.ok) {
     let msg = res.statusText;
-    try { const j = await res.json(); msg = j.error || JSON.stringify(j); } catch {}
+    try {
+      const j = await res.json();
+      msg = typeof j.error === 'string' ? j.error : JSON.stringify(j.error ?? j);
+    } catch {}
     throw new Error(msg);
   }
   if (res.status === 204) return undefined as T;

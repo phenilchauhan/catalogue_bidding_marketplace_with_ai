@@ -7,7 +7,6 @@ import cookieParser from 'cookie-parser';
 import { config } from './config.js';
 import { pool } from './db.js';
 import { initRealtime } from './realtime.js';
-import { closeExpiredAuctions } from './services/bidding.js';
 
 import authRoutes from './routes/auth.js';
 import productRoutes from './routes/products.js';
@@ -37,9 +36,9 @@ app.use((_req, res) => res.status(404).json({ error: 'not found' }));
 const server = http.createServer(app);
 initRealtime(server, config.corsOrigins);
 
-// Auction closer every 5s
-setInterval(() => { closeExpiredAuctions().catch(() => {}); }, 5000);
-
+// Auctions are never ended automatically: the admin decides when a listing
+// closes, so a bid or a passed end time can no longer flip a product to
+// ended/sold behind the admin's back.
 const port = config.port;
 server.listen(port, '127.0.0.1', () => {
   console.log(`[api] listening on http://127.0.0.1:${port}`);

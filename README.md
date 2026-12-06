@@ -52,7 +52,7 @@ npm run typecheck # tsc both workspaces
 
 Bids are placed inside a transaction with `SELECT ... FOR UPDATE` on the product row, so only one bidder proceeds at a time. The bid amount must be >= current + min increment. A `UNIQUE (product_id, amount_cents)` index prevents duplicate amounts even if application code races. Anti-sniping extends `ends_at` by 2 minutes when a bid lands in the last 2 minutes.
 
-Auction closing is performed server-side by a 5s polling job (`closeExpiredAuctions`), not the browser.
+Bidding closes automatically once an auction ends_at time passes (enforced on every bid attempt); the listing stays visible for payment until the admin closes it.
 
 ## AI features
 

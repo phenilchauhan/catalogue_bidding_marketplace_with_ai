@@ -7,11 +7,13 @@ import CartPage from './pages/Cart';
 import CheckoutPage from './pages/Checkout';
 import OrdersPage from './pages/Orders';
 import WinsPage from './pages/Wins';
+import AccountPage from './pages/Account';
 import LoginPage from './pages/Login';
 import SignupPage from './pages/Signup';
 import AdminProducts from './pages/AdminProducts';
 import AdminProductForm from './pages/AdminProductForm';
 import Navbar from './components/Navbar';
+import { Toaster } from './lib/toast';
 
 const qc = new QueryClient();
 
@@ -29,7 +31,8 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <Navbar />
-          <main className="max-w-6xl mx-auto px-4 py-6">
+          <Toaster />
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/products/:id" element={<ProductPage />} />
@@ -37,6 +40,7 @@ export default function App() {
               <Route path="/checkout" element={<Protected><CheckoutPage /></Protected>} />
               <Route path="/orders" element={<Protected><OrdersPage /></Protected>} />
               <Route path="/wins" element={<Protected><WinsPage /></Protected>} />
+              <Route path="/account" element={<Protected><AccountPage /></Protected>} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/signup" element={<SignupPage />} />
               <Route path="/admin/products" element={<Protected role="admin"><AdminProducts /></Protected>} />

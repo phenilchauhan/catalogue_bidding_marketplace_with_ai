@@ -1,29 +1,19 @@
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { api } from '../lib/api';
-import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../lib/auth';
+import WinsList from '../components/WinsList';
 
 export default function WinsPage() {
-  const navigate = useNavigate();
-  const { data } = useQuery({ queryKey: ['wins'], queryFn: () => api('/orders/wins') });
-  const wins = data?.wins || [];
-  const pay = useMutation({
-    mutationFn: (productId: number) => api(`/orders/pay-win/${productId}`, { method: 'POST' }),
-    onSuccess: (d: any) => { navigate(`/checkout?order=${d.orderId}`); },
-  });
+  const { user } = useAuth();
   return (
-    <div>
-      <h1 className="text-xl font-bold mb-4">My Wins</h1>
-      {wins.length === 0 && <div>No wins yet</div>}
-      {wins.map((w: any) => (
-        <div key={w.id} className="border rounded p-3 mb-3 flex items-center gap-3">
-          <img src={w.image_url} alt={w.title} className="w-16 h-16 object-cover rounded" />
-          <div className="flex-1">
-            <div className="font-medium">{w.title}</div>
-            <div>Winning bid: ₹{(w.current_bid_cents / 100).toLocaleString()}</div>
-          </div>
-          <button onClick={() => pay.mutate(w.id)} className="bg-green-600 text-white px-3 py-1 rounded">Pay Now</button>
-        </div>
-      ))}
+    <div className="max-w-4xl mx-auto">
+      <div className="mb-6">
+        <h1 className="text-2xl font-extrabold text-slate-900">{user?.role === 'admin' ? 'All wins' : 'My wins'}</h1>
+        <p className="text-sm text-slate-500 mt-0.5">
+          {user?.role === 'admin'
+            ? 'Every auction win, including past winners and paid orders.'
+            : 'Every auction you have won is kept here — including past wins.'}
+        </p>
+      </div>
+      <WinsList />
     </div>
   );
 }

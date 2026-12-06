@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { pool } from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { finalizeAuction } from '../services/bidding.js';
 
 const router = Router();
 
@@ -15,16 +16,20 @@ const listSchema = z.object({
   category: z.string().optional(),
   type: z.enum(['fixed', 'auction']).optional(),
   sort: z.enum(['price_asc', 'price_desc', 'newest', 'ending_soon']).optional(),
+  status: z.string().optional(),
+  all: z.coerce.boolean().optional(),
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(24),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
 router.get('/', async (req, res) => {
   const p = listSchema.safeParse(req.query);
   if (!p.success) { res.status(400).json({ error: p.error.flatten() }); return; }
-  const { q, category, type, sort, page, limit } = p.data;
-  const where: string[] = ["status = 'active'"];
+  const { q, category, type, sort, page, limit, status, all } = p.data;
+  const where: string[] = [];
   const params: any[] = [];
+  if (!all && !status) where.push("status = 'active'");
+  else if (status) { where.push('status = ?'); params.push(status); }
   if (q) { where.push('(title LIKE ? OR description LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
   if (category) { where.push('c.slug = ?'); params.push(category); }
   if (type) { where.push('listing_type = ?'); params.push(type); }
@@ -35,12 +40,15 @@ router.get('/', async (req, res) => {
   if (sort === 'ending_soon') orderBy = 'p.ends_at ASC';
 
   const join = 'JOIN categories c ON c.id = p.category_id';
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const sql = `SELECT p.*, c.name AS category_name, c.slug AS category_slug
-    FROM products p ${join} WHERE ${where.join(' AND ')} ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    FROM products p ${join} ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
   params.push(limit, (page - 1) * limit);
   const [rows] = await pool.query(sql, params);
   // count
-  const countSql = `SELECT COUNT(*) AS n FROM products p ${join} WHERE ${where.join(' AND ')}`;
+  const countSql = where.length
+    ? `SELECT COUNT(*) AS n FROM products p ${join} WHERE ${where.join(' AND ')}`
+    : `SELECT COUNT(*) AS n FROM products p ${join}`;
   const [cr] = await pool.query(countSql, params.slice(0, params.length - 2));
   res.json({ products: rows, total: (cr as any[])[0].n, page, limit });
 });
@@ -85,7 +93,9 @@ const productSchema = z.object({
   min_increment_cents: z.number().int().min(0).optional().nullable(),
   starts_at: z.string().optional().nullable(),
   ends_at: z.string().optional().nullable(),
+  original_ends_at: z.string().optional().nullable(),
   stock: z.number().int().min(0).default(1),
+  status: z.enum(['active','sold','ended','cancelled']).optional(),
 });
 
 router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
@@ -120,7 +130,8 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
     title: d.title, description: d.description, category_id: d.category_id,
     listing_type: d.listing_type, price_cents: d.price_cents, starting_price_cents: d.starting_price_cents,
     reserve_price_cents: d.reserve_price_cents, min_increment_cents: d.min_increment_cents,
-    starts_at: d.starts_at, ends_at: d.ends_at, stock: d.stock,
+    starts_at: d.starts_at, ends_at: d.ends_at, original_ends_at: d.original_ends_at, stock: d.stock,
+    status: d.status,
   };
   for (const [k, v] of Object.entries(map)) {
     if (v !== undefined) { fields.push(`${k} = ?`); vals.push(v); }
@@ -128,10 +139,38 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   if (d.specs !== undefined) { fields.push('specs = ?'); vals.push(d.specs ? JSON.stringify(d.specs) : null); }
   if (d.tags !== undefined) { fields.push('tags = ?'); vals.push(d.tags ? JSON.stringify(d.tags) : null); }
   if (d.image_url !== undefined) { fields.push('image_url = ?'); vals.push(d.image_url || null); }
+  // Reactivating a product must actually stick. An auction whose end time has
+  // already passed would be closed again by the 5s auction closer, so give it a
+  // fresh 10-minute window and clear any previous winner. Only do this when the
+  // admin did not explicitly supply new start/end times.
+  if (d.status === 'active') {
+    fields.push('winner_id = NULL');
+    // Re-listing restarts the live auction: old bids no longer count as the
+    // current price/leader, so a re-activated item is not "won" by a stale bid.
+    // The bid history rows are kept (permanent record), but the live state resets.
+    const anyD = d as any;
+    if (anyD.current_bid_cents === undefined) fields.push('current_bid_cents = starting_price_cents');
+    if (anyD.current_bidder_id === undefined) fields.push('current_bidder_id = NULL');
+    if (anyD.bid_count === undefined) fields.push('bid_count = 0');
+    if (d.ends_at === undefined) {
+      fields.push("ends_at = CASE WHEN listing_type = 'auction' AND (ends_at IS NULL OR ends_at <= UTC_TIMESTAMP(3)) THEN DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE) ELSE ends_at END");
+    }
+    if (d.starts_at === undefined) {
+      fields.push("starts_at = CASE WHEN listing_type = 'auction' AND (starts_at IS NULL OR starts_at > UTC_TIMESTAMP(3)) THEN UTC_TIMESTAMP(3) ELSE starts_at END");
+    }
+  }
   if (fields.length === 0) { res.json({ ok: true }); return; }
   vals.push(id);
-  await pool.query(`UPDATE products SET ${fields.join(', ')} WHERE id = ?`, vals);
-  res.json({ ok: true });
+  try {
+    await pool.query(`UPDATE products SET ${fields.join(', ')} WHERE id = ?`, vals);
+    // Only an explicit admin close ends an auction; record its winner then.
+    if (d.status === 'ended' || d.status === 'sold') {
+      await finalizeAuction(id, d.status);
+    }
+    res.json({ ok: true });
+  } catch (e: any) {
+    res.status(400).json({ error: e?.sqlMessage || e?.message || 'update failed' });
+  }
 });
 
 router.delete('/:id', requireAuth, requireRole('admin'), async (req, res) => {

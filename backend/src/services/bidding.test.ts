@@ -66,16 +66,19 @@ describe('bidding rules', () => {
     expect(oks.length).toBe(1);
   });
 
-  it('anti-sniping extends end time when bid in last 2 min', async () => {
+  it('anti-sniping extends admin-set end time by exactly 2 min when bid in last 2 min', async () => {
     const { b1, productId, startPrice, inc } = await seedAuction(60_000); // ends in 1 min
     const before = (await pool.query('SELECT ends_at FROM products WHERE id=?', [productId])) as any;
     const beforeEnd = new Date(before[0][0].ends_at).getTime();
     const r = await placeBid(productId, b1, startPrice + inc);
     expect(r.ok).toBe(true);
     expect(r.extended).toBe(true);
-    const after = (await pool.query('SELECT ends_at FROM products WHERE id=?', [productId])) as any;
+    expect(r.newEndsAt).toBe(new Date(beforeEnd + 120_000).toISOString());
+    const after = (await pool.query('SELECT ends_at, extension_count FROM products WHERE id=?', [productId])) as any;
     const afterEnd = new Date(after[0][0].ends_at).getTime();
-    expect(afterEnd).toBeGreaterThan(beforeEnd);
+    // Exactly 2 minutes added to the admin-set end time.
+    expect(afterEnd).toBe(beforeEnd + 120_000);
+    expect(after[0][0].extension_count).toBe(1);
   });
 
   it('closes auction: winner if reserve met else no sale', async () => {

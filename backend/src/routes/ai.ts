@@ -5,7 +5,7 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import {
   structureNLQuery, cosine, productText, ensureEmbedding, buildCatalogEmbeddings, priceGuidance,
 } from '../services/ai.js';
-import { safeChat, safeEmbed } from '../services/aiProvider.js';
+import { safeChat, safeEmbed, isBidAdviceQuestion } from '../services/aiProvider.js';
 
 const router = Router();
 
@@ -22,8 +22,8 @@ router.post('/nl-search', async (req, res) => {
   // fetch all active products
   let products = await fetchProducts();
   // filter price
-  if (filter.minPrice != null) products = products.filter((x) => (x.current_bid_cents ?? x.price_cents ?? x.starting_price_cents ?? 0) >= filter.minPrice! * 100);
-  if (filter.maxPrice != null) products = products.filter((x) => (x.current_bid_cents ?? x.price_cents ?? x.starting_price_cents ?? 0) <= filter.maxPrice! * 100);
+  if (filter.minPrice != null) products = products.filter((x) => (x.current_bid_cents ?? x.price_cents ?? x.starting_price_cents ?? 0) >= filter.minPrice!);
+  if (filter.maxPrice != null) products = products.filter((x) => (x.current_bid_cents ?? x.price_cents ?? x.starting_price_cents ?? 0) <= filter.maxPrice!);
   if (filter.category) products = products.filter((x) => x.category_slug === filter.category || x.category_name.toLowerCase().includes(filter.category!));
   // semantic rank
   const qVec = await safeEmbed([filter.keywords.join(' '), p.data.query].join(' '));
@@ -93,9 +93,24 @@ router.post('/listing-assistant', requireAuth, requireRole('admin'), async (req,
     } catch {}
   }
   if (!result) {
-    // heuristic fallback
-    const title = (p.data.bullets.split('\n')[0] ?? '').slice(0, 80) || 'New Product';
-    result = { title, description: p.data.bullets, category: categories[0]?.slug, tags: p.data.bullets.toLowerCase().split(/\W+/).filter((w) => w.length > 3).slice(0, 6) };
+    // heuristic fallback (offline)
+    const lines = p.data.bullets.split('\n').map((l) => l.trim()).filter(Boolean);
+    const title = (lines[0] ?? '').slice(0, 80) || 'New Product';
+    const lower = p.data.bullets.toLowerCase();
+    const catHints: Record<string, string> = {
+      sofa: 'furniture', chair: 'furniture', table: 'furniture', bed: 'furniture',
+      phone: 'electronics', laptop: 'electronics', monitor: 'electronics', headphones: 'electronics', watch: 'electronics',
+      shoe: 'fashion', jacket: 'fashion', saree: 'fashion', handbag: 'fashion',
+      kitchen: 'home-kitchen', coffee: 'home-kitchen', fryer: 'home-kitchen', blender: 'home-kitchen', vacuum: 'home-kitchen',
+      cricket: 'sports', yoga: 'sports', dumbbell: 'sports', treadmill: 'sports', bicycle: 'sports',
+    };
+    let catSlug = categories[0]?.slug;
+    for (const [k, v] of Object.entries(catHints)) {
+      if (lower.includes(k)) { catSlug = v; break; }
+    }
+    const tagSet = new Set(p.data.bullets.toLowerCase().split(/\W+/).filter((w) => w.length > 3));
+    const tags = Array.from(tagSet).slice(0, 6);
+    result = { title, description: p.data.bullets, category: catSlug, tags };
   }
   // map category slug -> id
   const cat = categories.find((c) => c.slug === result.category) || categories[0]!;
@@ -131,13 +146,40 @@ router.post('/qa', async (req, res) => {
   const [rows] = await pool.query('SELECT p.*, c.name AS category_name FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=?', [p.data.productId]);
   const product = (rows as any[])[0];
   if (!product) { res.status(404).json({ error: 'not found' }); return; }
+
+  // Live auction state so answers (especially bid advice) reflect the latest bids.
+  const [bidRows] = await pool.query('SELECT amount_cents, user_id FROM bids WHERE product_id=?', [p.data.productId]);
+  const bids = bidRows as any[];
+  const currentBid = product.listing_type === 'auction'
+    ? (product.current_bid_cents ?? product.starting_price_cents ?? 0)
+    : (product.price_cents ?? 0);
+  const minIncrement = product.min_increment_cents || 0;
+  const endsAtMs = product.ends_at ? new Date(product.ends_at).getTime() : null;
+  const auction = {
+    currentBid,
+    minIncrement,
+    minNextBid: currentBid + minIncrement,
+    buyNow: product.price_cents ?? null,
+    bidCount: bids.length,
+    bidderCount: new Set(bids.map((b) => b.user_id)).size,
+    endsAt: product.ends_at ?? null,
+    timeLeftMs: endsAtMs !== null ? Math.max(0, endsAtMs - Date.now()) : null,
+    status: product.status,
+  };
+  const wantsBidAdvice = isBidAdviceQuestion(p.data.question);
   const raw = await safeChat([
-    { role: 'system', content: 'Answer the buyer question using only the product description and specs. If unknown, say so. Return JSON: {"answer":"..."}. ' },
-    { role: 'user', content: `Product: ${JSON.stringify({ title: product.title, description: product.description, specs: product.specs, category: product.category_name })}\nQuestion: ${p.data.question}` },
+    { role: 'system', content: 'You are a marketplace assistant for a live auction. Answer only from the product and live-auction data provided. If the buyer asks what to bid, recommend a specific amount: the minimum valid next bid plus a small safe range, and mention the current bid, minimum increment, time left, competition and Buy Now when available. If a detail is missing, say so. Reply in 2-4 short lines. Return JSON: {"answer":"..."}.' },
+    { role: 'user', content: `Product: ${JSON.stringify({ title: product.title, description: product.description, specs: product.specs, category: product.category_name })}\nLive auction: ${JSON.stringify(auction)}\nQuestion: ${p.data.question}` },
   ], { json: true });
-  let answer = 'I could not answer that.';
+  let answer = wantsBidAdvice
+    ? [
+        `Recommended bid: ₹${auction.minNextBid.toLocaleString('en-IN')} — the current bid is ₹${currentBid.toLocaleString('en-IN')}${minIncrement ? ` plus the ₹${minIncrement.toLocaleString('en-IN')} minimum increment` : ''}.`,
+        Number(auction.buyNow) > 0 ? `Buy Now is ₹${Number(auction.buyNow).toLocaleString('en-IN')} if you want it guaranteed.` : '',
+      ].filter(Boolean).join('\n')
+    : 'I could not answer that.';
   if (raw) { try { answer = JSON.parse(raw).answer ?? raw; } catch { answer = raw; } }
-  res.json({ answer });
+  const canBid = product.listing_type === 'auction' && product.status === 'active' && (endsAtMs === null || endsAtMs > Date.now());
+  res.json({ answer, suggestedBid: wantsBidAdvice && canBid ? auction.minNextBid : null });
 });
 
 export default router;

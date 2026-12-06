@@ -22,8 +22,11 @@ export function getIo(): Server | null { return io; }
 
 export function emitBid(productId: number, payload: any): void {
   io?.to(`product:${productId}`).emit('bid', payload);
+  // Anyone browsing the catalogue also needs the new price / bid count.
+  io?.emit('catalog_changed', { productId, amount_cents: payload?.amount_cents ?? null });
 }
 
 export function emitAuctionClosed(productId: number, payload: any): void {
   io?.to(`product:${productId}`).emit('auction_closed', payload);
+  io?.emit('catalog_changed', { productId, status: payload?.status ?? null });
 }

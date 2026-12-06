@@ -100,7 +100,7 @@ export function parseNLQuery(query: string): NLFilter {
 export async function structureNLQuery(query: string): Promise<NLFilter> {
   const base = parseNLQuery(query);
   const raw = await safeChat([
-    { role: 'system', content: 'Extract filters from a shopping query. Return JSON: {"keywords":[],"minPrice":number|null,"maxPrice":number|null,"category":string|null}. Categories: furniture,electronics,fashion,home-kitchen,sports. Prices in INR (rupees), not paise.' },
+    { role: 'system', content: 'Extract filters from a shopping query. Return JSON: {"keywords":[],"minPrice":number|null,"maxPrice":number|null,"category":string|null}. Categories: furniture,electronics,fashion,home-kitchen,sports. Prices in INR (rupees).' },
     { role: 'user', content: query },
   ], { json: true });
   if (raw) {
@@ -124,7 +124,7 @@ export async function priceGuidance(product: any, similar: any[]): Promise<{ ver
     if (cur < avg * 0.8) verdict = 'low';
     else if (cur > avg * 1.2) verdict = 'high';
   }
-  const reasoning = `Compared to ${similar.length} similar items (avg ${Math.round(avg / 100)}). Current ${Math.round(cur / 100)}. ${verdict === 'low' ? 'Looks underpriced vs peers.' : verdict === 'high' ? 'Above peer average.' : 'In line with peers.'}`;
+  const reasoning = `Compared to ${similar.length} similar items (avg ${Math.round(avg)}). Current ${Math.round(cur)}. ${verdict === 'low' ? 'Looks underpriced vs peers.' : verdict === 'high' ? 'Above peer average.' : 'In line with peers.'}`;
   // optionally enhance with AI
   const ai = await safeChat([
     { role: 'system', content: 'Given a product and similar items, say if current bid/price is low, fair or high. Return JSON: {"verdict":"low|fair|high","reasoning":"..."}' },

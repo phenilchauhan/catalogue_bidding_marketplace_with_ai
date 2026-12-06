@@ -17,13 +17,13 @@ async function main() {
     // Users
     const hash = await bcrypt.hash('password123', 10);
     const users = [
-      { name: 'Admin Seller', email: 'admin@example.com', role: 'admin' },
-      { name: 'Buyer One', email: 'buyer1@example.com', role: 'buyer' },
-      { name: 'Buyer Two', email: 'buyer2@example.com', role: 'buyer' },
+      { name: 'Admin Seller', email: 'admin@example.com', role: 'admin', phone: '+91 90000 00001', address: '12 Market Road, Ahmedabad, Gujarat 380001' },
+      { name: 'Buyer One', email: 'buyer1@example.com', role: 'buyer', phone: '+91 90000 00002', address: '45 Lake View Apartments, Ahmedabad, Gujarat 380015' },
+      { name: 'Buyer Two', email: 'buyer2@example.com', role: 'buyer', phone: '+91 90000 00003', address: '8 River Side Society, Surat, Gujarat 395007' },
     ];
     const userIds: number[] = [];
     for (const u of users) {
-      const [r] = await conn.query('INSERT INTO users (name,email,password_hash,role) VALUES (?,?,?,?)', [u.name, u.email, hash, u.role]) as any;
+      const [r] = await conn.query('INSERT INTO users (name,email,password_hash,role,phone,address) VALUES (?,?,?,?,?,?)', [u.name, u.email, hash, u.role, u.phone, u.address]) as any;
       userIds.push(r.insertId);
     }
     const adminId = userIds[0]!; const buyer1 = userIds[1]!; const buyer2 = userIds[2]!;
@@ -35,6 +35,7 @@ async function main() {
       { name: 'Fashion', slug: 'fashion' },
       { name: 'Home & Kitchen', slug: 'home-kitchen' },
       { name: 'Sports', slug: 'sports' },
+      { name: 'Mobile', slug: 'mobile' },
     ];
     const catIds: Record<string, number> = {};
     for (const c of cats) {
@@ -80,7 +81,7 @@ async function main() {
     for (const [cat, title, desc, price, tags] of fixed) {
       products.push({
         seller_id: adminId, category: cat as string, title: title as string, description: desc as string,
-        tags: tags as string[], image_url: img(seed++), listing_type: 'fixed', price_cents: price as number, stock: 5,
+        tags: tags as string[], image_url: img(seed++), listing_type: 'fixed', price_cents: Math.round((price as number) / 100), stock: 5,
       });
     }
 
@@ -105,9 +106,9 @@ async function main() {
       products.push({
         seller_id: adminId, category: cat as string, title: title as string, description: desc as string,
         tags: tags as string[], image_url: img(seed++), listing_type: 'auction',
-        starting_price_cents: start as number, reserve_price_cents: reserve as number,
-        min_increment_cents: incr as number, starts_at: mins(0), ends_at: mins(endMin as number),
-        stock: 1, buyNow: Math.round((reserve as number) * 1.5),
+        starting_price_cents: Math.round((start as number) / 100), reserve_price_cents: Math.round((reserve as number) / 100),
+        min_increment_cents: Math.round((incr as number) / 100), starts_at: mins(0), ends_at: hours(Math.max(24 * 30, endMin as number)),
+        stock: 1, buyNow: Math.round((reserve as number) / 100 * 1.5),
       });
     }
 
@@ -139,8 +140,16 @@ async function main() {
       );
     }
 
+    // Galaxy S26 FE (added with proper paise price: 7900000 = ₹79,000)
+    const galaxyDesc = 'Key specifications\nFeature\tDetails\nDisplay\t6.7-inch Dynamic AMOLED 2X\nRefresh rate\t120Hz\nResolution\tFull HD+\nProcessor\tExynos 2500 (3nm)\nRAM\t8GB\nStorage\t256GB\nRear camera\t50MP + 12MP + 8MP\nFront camera\t12MP\nBattery\t4,900mAh\nCharging\t45W wired, 15W wireless\nOperating system\tAndroid 17, One UI 9\nProtection\tIP68\nWeight\t193g';
+    await conn.query(
+      `INSERT INTO products (seller_id,category_id,title,description,specs,tags,image_url,listing_type,price_cents,starting_price_cents,reserve_price_cents,min_increment_cents,current_bid_cents,bid_count,starts_at,ends_at,original_ends_at,status,stock)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [adminId, catIds['mobile'], 'Galaxy S26 FE', galaxyDesc, null, JSON.stringify(['galaxy']), 'https://rukminim1.flixcart.com/image/1536/1536/xif0q/mobile/c/i/q/-original-imahr9zvytbvk8zy.jpeg?q=90', 'fixed', 79000, null, null, null, null, 0, mins(0), hours(24), hours(24), 'active', 5]
+    );
+
     await conn.commit();
-    console.log(`[seed] users=${users.length} categories=${cats.length} products=${products.length}`);
+    console.log(`[seed] users=${users.length} categories=${cats.length} products=${products.length + 1}`);
     console.log('[seed] admin: admin@example.com / password123');
     console.log('[seed] buyers: buyer1@example.com, buyer2@example.com / password123');
   } catch (e) {

@@ -1,26 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import OrdersList from '../components/OrdersList';
 
 export default function OrdersPage() {
-  const { data } = useQuery({ queryKey: ['orders'], queryFn: () => api('/orders') });
-  const orders = data?.orders || [];
+  const { user } = useAuth();
   return (
-    <div>
-      <h1 className="text-xl font-bold mb-4">Order History</h1>
-      {orders.length === 0 && <div>No orders</div>}
-      {orders.map((o: any) => (
-        <div key={o.id} className="border rounded p-3 mb-3">
-          <div className="flex justify-between">
-            <span>Order #{o.id}</span>
-            <span className="text-sm">{o.status}</span>
-          </div>
-          <div className="text-sm text-gray-500">{new Date(o.created_at).toLocaleString()}</div>
-          <div className="font-semibold">₹{(o.total_cents / 100).toLocaleString()}</div>
-          <ul className="text-sm mt-1">
-            {o.items?.map((it: any) => <li key={it.id}>{it.title_snapshot} × {it.qty}</li>)}
-          </ul>
-        </div>
-      ))}
+    <div className="max-w-4xl mx-auto">
+      <div className="mb-6">
+        <h1 className="text-2xl font-extrabold text-slate-900">{user?.role === 'admin' ? 'All orders' : 'My orders'}</h1>
+        <p className="text-sm text-slate-500 mt-0.5">Every order with its payment and delivery details.</p>
+      </div>
+      <OrdersList />
     </div>
   );
 }
