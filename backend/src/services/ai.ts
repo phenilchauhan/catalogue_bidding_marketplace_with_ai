@@ -1,5 +1,6 @@
 import { pool } from '../db.js';
 import { safeChat, safeEmbed } from './aiProvider.js';
+import { z } from 'zod';
 
 export function cosine(a: number[], b: number[]): number {
   if (!a || !b || a.length !== b.length) return 0;
@@ -106,10 +107,20 @@ export async function structureNLQuery(query: string): Promise<NLFilter> {
   if (raw) {
     try {
       const j = JSON.parse(raw);
-      if (Array.isArray(j.keywords)) base.keywords = j.keywords;
-      if (typeof j.minPrice === 'number') base.minPrice = j.minPrice;
-      if (typeof j.maxPrice === 'number') base.maxPrice = j.maxPrice;
-      if (typeof j.category === 'string') base.category = j.category;
+      const schema = z.object({
+        keywords: z.array(z.string()).optional(),
+        minPrice: z.number().nullable().optional(),
+        maxPrice: z.number().nullable().optional(),
+        category: z.string().nullable().optional(),
+      });
+      const parsed = schema.safeParse(j);
+      if (parsed.success) {
+        const d = parsed.data;
+        if (Array.isArray(d.keywords)) base.keywords = d.keywords;
+        if (typeof d.minPrice === 'number') base.minPrice = d.minPrice;
+        if (typeof d.maxPrice === 'number') base.maxPrice = d.maxPrice;
+        if (typeof d.category === 'string') base.category = d.category;
+      }
     } catch {}
   }
   return base;
@@ -133,8 +144,16 @@ export async function priceGuidance(product: any, similar: any[]): Promise<{ ver
   if (ai) {
     try {
       const j = JSON.parse(ai);
-      if (j.verdict) verdict = j.verdict;
-      if (j.reasoning) return { verdict, reasoning: j.reasoning };
+      const schema = z.object({
+        verdict: z.enum(['low', 'fair', 'high']).optional(),
+        reasoning: z.string().optional(),
+      });
+      const parsed = schema.safeParse(j);
+      if (parsed.success) {
+        const d = parsed.data;
+        if (d.verdict) verdict = d.verdict;
+        if (d.reasoning) return { verdict, reasoning: d.reasoning };
+      }
     } catch {}
   }
   return { verdict, reasoning };

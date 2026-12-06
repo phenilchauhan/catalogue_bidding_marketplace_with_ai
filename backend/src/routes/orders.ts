@@ -168,16 +168,26 @@ router.post('/:id/pay', requireAuth, async (req, res) => {
       // decrement stock for order items
       const [items] = await conn.query('SELECT * FROM order_items WHERE order_id=?', [orderId]);
       for (const it of items as any[]) {
+        if (it.listing_type === 'auction') {
+          const [pRows] = await conn.query('SELECT status, winner_id, listing_type FROM products WHERE id=? FOR UPDATE', [it.product_id]);
+          const pp = (pRows as any[])[0];
+          if (!pp || pp.listing_type !== 'auction') throw new Error('not an auction');
+          if (!['active', 'ended'].includes(pp.status)) throw new Error('auction not available for purchase');
+          if (pp.winner_id != null && pp.winner_id !== req.user!.id) throw new Error('auction already won by another buyer');
+        }
         const [r] = await conn.query('UPDATE products SET stock = stock - ? WHERE id=? AND stock >= ?', [it.qty, it.product_id, it.qty]) as any;
         if (r.affectedRows === 0) throw new Error('stock changed, cannot fulfill');
-        await conn.query("UPDATE products SET status='sold', winner_id=? WHERE id=? AND listing_type='auction' AND status IN ('active','ended')", [req.user!.id, it.product_id]);
+        await conn.query("UPDATE products SET status='sold', winner_id=? WHERE id=? AND listing_type='auction' AND status IN ('active','ended') AND (winner_id IS NULL OR winner_id=?)", [req.user!.id, it.product_id, req.user!.id]);
         closedProductIds.push(it.product_id);
-        // Buying an auction item (Buy Now / checkout) is a win too — record it permanently.
+        // Buying an auction item (Buy Now / checkout) is a win too — record it permanently,
+        // but never overwrite an existing winner's record.
         await conn.query(
           `INSERT INTO auction_wins (product_id, user_id, amount_cents, won_at)
-           SELECT ?,?,?,UTC_TIMESTAMP(3) FROM products WHERE id=? AND listing_type='auction'
+           SELECT ?,?,?,UTC_TIMESTAMP(3) FROM products p
+           WHERE p.id=? AND p.listing_type='auction'
+             AND NOT EXISTS (SELECT 1 FROM auction_wins w WHERE w.product_id=p.id AND w.user_id <> ?)
            ON DUPLICATE KEY UPDATE amount_cents = VALUES(amount_cents)`,
-          [it.product_id, req.user!.id, it.unit_price_cents, it.product_id]
+          [it.product_id, req.user!.id, it.unit_price_cents, it.product_id, req.user!.id]
         );
       }
       // if win_product_id, mark product sold (already)
@@ -203,14 +213,16 @@ router.post('/pay-win/:productId', requireAuth, async (req, res) => {
       const [rows] = await conn.query('SELECT * FROM products WHERE id=? FOR UPDATE', [productId]);
       const p = (rows as any[])[0];
       if (!p) throw new Error('not your win');
+      if (p.listing_type !== 'auction') throw new Error('not your win');
+      if (!['active', 'ended', 'sold'].includes(p.status)) throw new Error('not your win');
       if (p.winner_id == null) {
         // The clock ran out but the admin has not closed this listing yet. The
         // top bidder can claim the win right away; claiming closes the auction.
         const timeUp = p.ends_at != null && new Date(p.ends_at).getTime() <= Date.now();
         const reserveMet = p.reserve_price_cents == null || (p.current_bid_cents ?? 0) >= p.reserve_price_cents;
-        const topBidder = p.listing_type === 'auction' && p.status === 'active' && p.current_bidder_id === req.user!.id;
+        const topBidder = p.status === 'active' && p.current_bidder_id === req.user!.id;
         if (!timeUp || !reserveMet || !topBidder) throw new Error('not your win');
-        await conn.query("UPDATE products SET winner_id = ?, status = 'ended' WHERE id = ?", [req.user!.id, productId]);
+        await conn.query("UPDATE products SET winner_id = ?, status = 'ended' WHERE id = ? AND winner_id IS NULL", [req.user!.id, productId]);
         p.winner_id = req.user!.id;
       }
       if (p.winner_id !== req.user!.id) throw new Error('not your win');

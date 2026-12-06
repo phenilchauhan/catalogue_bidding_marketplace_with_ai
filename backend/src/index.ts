@@ -7,6 +7,7 @@ import cookieParser from 'cookie-parser';
 import { config } from './config.js';
 import { pool } from './db.js';
 import { initRealtime } from './realtime.js';
+import { closeExpiredAuctions } from './services/bidding.js';
 
 import authRoutes from './routes/auth.js';
 import productRoutes from './routes/products.js';
@@ -36,13 +37,17 @@ app.use((_req, res) => res.status(404).json({ error: 'not found' }));
 const server = http.createServer(app);
 initRealtime(server, config.corsOrigins);
 
-// Auctions are never ended automatically: the admin decides when a listing
-// closes, so a bid or a passed end time can no longer flip a product to
-// ended/sold behind the admin's back.
+// Automatically close auctions whose end time has passed: determine the winner,
+// record the permanent win and notify realtime subscribers. Runs every 5s.
+const closerInterval = setInterval(() => {
+  closeExpiredAuctions().catch((e) => console.error('[auction-closer] error', e));
+}, 5000);
+closeExpiredAuctions().catch((e) => console.error('[auction-closer] error', e));
+
 const port = config.port;
 server.listen(port, '127.0.0.1', () => {
   console.log(`[api] listening on http://127.0.0.1:${port}`);
 });
 
-process.on('SIGINT', async () => { await pool.end(); process.exit(0); });
-process.on('SIGTERM', async () => { await pool.end(); process.exit(0); });
+process.on('SIGINT', async () => { clearInterval(closerInterval); await pool.end(); process.exit(0); });
+process.on('SIGTERM', async () => { clearInterval(closerInterval); await pool.end(); process.exit(0); });

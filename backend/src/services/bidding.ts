@@ -1,6 +1,7 @@
 import { withTransaction } from '../db.js';
 import { config } from '../config.js';
 import { pool } from '../db.js';
+import { emitAuctionClosed } from '../realtime.js';
 
 export interface PlaceBidResult {
   ok: boolean;
@@ -157,6 +158,7 @@ export async function closeExpiredAuctions(): Promise<number> {
   let n = 0;
   for (const p of rows as any[]) {
     try {
+      let closed: any = null;
       await withTransaction(async (conn) => {
         const [r] = await conn.query('SELECT * FROM products WHERE id = ? FOR UPDATE', [p.id]);
         const pp = (r as any[])[0];
@@ -164,8 +166,14 @@ export async function closeExpiredAuctions(): Promise<number> {
         const ends = new Date(pp.ends_at);
         if (ends > new Date()) return;
         await closeAuctionInTx(conn, pp);
+        const [rr] = await conn.query('SELECT status, winner_id FROM products WHERE id = ?', [pp.id]);
+        const after: any = (rr as any[])[0];
+        closed = { status: after.status, winner_id: after.winner_id };
       });
-      n++;
+      if (closed) {
+        n++;
+        emitAuctionClosed(p.id, { productId: p.id, status: closed.status, winner_id: closed.winner_id });
+      }
     } catch (e) {
       console.error('close error', e);
     }

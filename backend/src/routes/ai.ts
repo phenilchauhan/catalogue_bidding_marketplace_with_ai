@@ -89,7 +89,14 @@ router.post('/listing-assistant', requireAuth, requireRole('admin'), async (req,
   if (raw) {
     try {
       const j = JSON.parse(raw);
-      if (j && (j.title || j.description)) result = j;
+      const schema = z.object({
+        title: z.string().optional(),
+        description: z.string().optional(),
+        category: z.string().optional(),
+        tags: z.array(z.string()).optional(),
+      });
+      const parsed = schema.safeParse(j);
+      if (parsed.success && (parsed.data.title || parsed.data.description)) result = parsed.data;
     } catch {}
   }
   if (!result) {
@@ -131,7 +138,13 @@ router.post('/chat', async (req, res) => {
   ], { json: true });
   let result: any = { answer: 'Sorry, I could not process that.', productIds: [] };
   if (raw) {
-    try { result = JSON.parse(raw); } catch { result = { answer: raw, productIds: [] }; }
+    try {
+      const j = JSON.parse(raw);
+      const schema = z.object({ answer: z.string().optional(), productIds: z.array(z.number()).optional() });
+      const parsed = schema.safeParse(j);
+      if (parsed.success) result = { answer: parsed.data.answer ?? result.answer, productIds: parsed.data.productIds ?? [] };
+      else result = { answer: raw, productIds: [] };
+    } catch { result = { answer: raw, productIds: [] }; }
   }
   if (!result.productIds) result.productIds = [];
   // validate ids exist
@@ -177,7 +190,7 @@ router.post('/qa', async (req, res) => {
         Number(auction.buyNow) > 0 ? `Buy Now is ₹${Number(auction.buyNow).toLocaleString('en-IN')} if you want it guaranteed.` : '',
       ].filter(Boolean).join('\n')
     : 'I could not answer that.';
-  if (raw) { try { answer = JSON.parse(raw).answer ?? raw; } catch { answer = raw; } }
+  if (raw) { try { const j = JSON.parse(raw); const parsed = z.object({ answer: z.string().optional() }).safeParse(j); if (parsed.success && parsed.data.answer) answer = parsed.data.answer; else answer = raw; } catch { answer = raw; } }
   const canBid = product.listing_type === 'auction' && product.status === 'active' && (endsAtMs === null || endsAtMs > Date.now());
   res.json({ answer, suggestedBid: wantsBidAdvice && canBid ? auction.minNextBid : null });
 });

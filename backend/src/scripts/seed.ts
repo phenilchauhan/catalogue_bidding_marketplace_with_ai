@@ -107,7 +107,7 @@ async function main() {
         seller_id: adminId, category: cat as string, title: title as string, description: desc as string,
         tags: tags as string[], image_url: img(seed++), listing_type: 'auction',
         starting_price_cents: Math.round((start as number) / 100), reserve_price_cents: Math.round((reserve as number) / 100),
-        min_increment_cents: Math.round((incr as number) / 100), starts_at: mins(0), ends_at: hours(Math.max(24 * 30, endMin as number)),
+        min_increment_cents: Math.round((incr as number) / 100), starts_at: mins(0), ends_at: mins(endMin as number),
         stock: 1, buyNow: Math.round((reserve as number) / 100 * 1.5),
       });
     }
